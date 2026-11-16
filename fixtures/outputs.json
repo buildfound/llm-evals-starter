@@ -1,0 +1,5 @@
+{
+  "support/duplicate-charge": "{\"category\":\"billing\"}",
+  "support/login": "{\"category\":\"account\"}",
+  "invoice/consulting": "{\"vendor\":\"Acme Consulting\",\"invoiceNumber\":\"INV-1042\",\"total\":1452,\"currency\":\"EUR\"}"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "support",
+  "prompt": "support-ticket",
+  "cases": [
+    {
+      "id": "duplicate-charge",
+      "input": { "ticket": "I was charged twice for my monthly subscription. Can you refund the extra charge?" },
+      "checks": [
+        { "type": "jsonSchema", "schema": "supportTicket" },
+        { "type": "jsonPath", "path": "category", "value": "billing" },
+        { "type": "notContains", "value": "```" },
+        { "type": "maxLength", "value": 100 }
+      ]
+    },
+    {
+      "id": "login",
+      "input": { "ticket": "I forgot my password and need help resetting it to access my account." },
+      "checks": [
+        { "type": "jsonSchema", "schema": "supportTicket" },
+        { "type": "jsonPath", "path": "category", "value": "account" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "invoice",
+  "prompt": "invoice",
+  "cases": [
+    {
+      "id": "consulting",
+      "input": { "text": "Vendor: Acme Consulting\nInvoice: INV-1042\nConsulting services: EUR 1200.00\nVAT: EUR 252.00\nTotal due: EUR 1452.00" },
+      "checks": [
+        { "type": "jsonSchema", "schema": "invoice" },
+        { "type": "jsonPath", "path": "vendor", "value": "Acme Consulting" },
+        { "type": "jsonPath", "path": "invoiceNumber", "value": "INV-1042" },
+        { "type": "jsonPath", "path": "total", "value": 1452 },
+        { "type": "jsonPath", "path": "currency", "value": "EUR" },
+        { "type": "contains", "value": "INV-1042" },
+        { "type": "maxLength", "value": 200 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "intentional-failure",
+  "prompt": "support-ticket",
+  "cases": [
+    {
+      "id": "wrong-category",
+      "input": { "ticket": "Please refund a duplicate charge." },
+      "checks": [
+        { "type": "jsonSchema", "schema": "supportTicket" },
+        { "type": "jsonPath", "path": "category", "value": "technical" }
+      ]
+    }
+  ]
+}
