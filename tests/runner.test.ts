@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Model } from '../src/model.js';
 import { FixtureModel, loadFixtures, recordFixtures } from '../src/models/fixture.js';
-import { runSuites } from '../src/runner.js';
+import { percentile, runSuites } from '../src/runner.js';
 import { compareBaseline, readReport, writeReport } from '../src/reporters.js';
 import type { Suite } from '../src/suites.js';
 
@@ -115,4 +115,58 @@ test('baseline compares shared suite/case identities; JSON reports round-trip an
     await writeFile(file, '{}');
     await assert.rejects(readReport(file), /report.json/);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('runner computes pass^k consistency, latency percentiles, and token totals', async () => {
+  const multi: Suite = {
+    name: 'metrics',
+    prompt: 'support-ticket',
+    cases: [
+      { id: 'stable', input: { ticket: 'A' }, checks: [{ type: 'equals', value: 'ok' }] },
+      { id: 'flaky', input: { ticket: 'B' }, checks: [{ type: 'equals', value: 'ok' }] },
+    ],
+  };
+  let calls = 0;
+  const model: Model = {
+    generate: async ({ context }) => {
+      calls++;
+      const text = context?.caseId === 'flaky' && context.attempt === 1 ? 'bad' : 'ok';
+      return { text, usage: { inputTokens: 10, outputTokens: 5 } };
+    },
+  };
+  const report = await runSuites([multi], model, { repeat: 3, threshold: 0.6 });
+  assert.equal(calls, 6);
+  assert.equal(report.pass, true);
+  assert.equal(report.cases[0]!.passPowK, 1);
+  assert.equal(report.cases[1]!.passPowK, 0);
+  assert.equal(report.summary.casesTotal, 2);
+  assert.equal(report.summary.casesPassed, 2);
+  assert.equal(report.summary.passPowK, 0.5);
+  assert.deepEqual(report.summary.tokens, { inputTokens: 60, outputTokens: 30, totalTokens: 90 });
+  assert.ok(report.summary.latencyMs.p50 >= 0);
+  assert.ok(report.summary.latencyMs.p95 >= report.summary.latencyMs.p50);
+  assert.equal(percentile([], 50), 0);
+  assert.equal(percentile([10, 20, 30, 40, 50], 50), 30);
+  assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95), 10);
+});
+
+test('timeout leaves no unhandled rejection when the losing model promise rejects late', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const model: Model = {
+      generate: async () => {
+        await delay(30);
+        throw new Error('late provider failure');
+      },
+    };
+    const report = await runSuites([suite], model, { timeoutMs: 10 });
+    assert.equal(report.pass, false);
+    assert.match(report.cases[0]!.attempts[0]!.error!, /timeout/i);
+    await delay(50);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });

@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { evaluateCheck, type Check } from '../src/checks.js';
+import { evaluateCheck, stripJsonFences, type Check } from '../src/checks.js';
 import { loadSuites, parseSuite } from '../src/suites.js';
-import { render } from '../src/prompts/index.js';
+import { prompts, render } from '../src/prompts/index.js';
 
 const pairs: [Check, string, string][] = [
   [{ type: 'equals', value: 'ok' }, 'ok', 'OK'],
@@ -35,18 +35,46 @@ test('JSON checks explain invalid JSON and missing paths', async () => {
   }
   assert.equal((await evaluateCheck({ type: 'jsonPath', path: 'toString', value: 'x' }, '{}')).pass, false);
 });
-test('llmJudge is non-deterministic, parses verdicts, and skips offline', async () => {
+test('llmJudge requests JSON mode, strips fenced JSON, forwards usage, and skips offline', async () => {
   const check: Check = { type: 'llmJudge', rubric: 'Be helpful.' };
+  let requestedFormat: string | undefined;
   for (const pass of [true, false]) {
-    const verdict = await evaluateCheck(check, 'answer', { judge: { generate: async () => JSON.stringify({ pass, reason: 'rubric result' }) } });
+    const verdict = await evaluateCheck(check, 'answer', {
+      judge: {
+        generate: async request => {
+          requestedFormat = request.responseFormat;
+          return {
+            text: `\`\`\`json\n${JSON.stringify({ pass, reason: 'rubric result' })}\n\`\`\``,
+            usage: { inputTokens: 15, outputTokens: 5 },
+          };
+        },
+      },
+    });
+    assert.equal(requestedFormat, 'json');
     assert.equal(verdict.pass, pass);
     assert.equal(verdict.nonDeterministic, true);
+    assert.deepEqual(verdict.usage, { inputTokens: 15, outputTokens: 5 });
   }
+  assert.equal(stripJsonFences('```\n{"a":1}\n```'), '{"a":1}');
+  assert.equal(stripJsonFences('{"a":1}'), '{"a":1}');
   const skipped = await evaluateCheck(check, 'answer', { offline: true, judge: { generate: async () => { throw Error('must not call'); } } });
   assert.equal(skipped.skipped, true);
   assert.match(skipped.reason, /offline/i);
   assert.equal((await evaluateCheck(check, 'answer', { judge: { generate: async () => 'yes' } })).pass, false);
   assert.equal((await evaluateCheck(check, 'answer')).pass, false);
+});
+
+test('suite schema derives prompt keys from the prompts registry', () => {
+  for (const key of Object.keys(prompts)) {
+    const template = prompts[key as keyof typeof prompts].template;
+    const vars = Object.fromEntries(Array.from(template.matchAll(/{{\s*(\w+)\s*}}/g), match => [match[1]!, 'sample']));
+    const parsed = parseSuite({
+      name: `suite-${key}`,
+      prompt: key,
+      cases: [{ id: 'c1', input: vars, checks: [{ type: 'equals', value: 'ok' }] }],
+    }, `${key}.json`);
+    assert.equal(parsed.prompt, key);
+  }
 });
 
 const valid = { name: 'support', prompt: 'support-ticket', cases: [{ id: 'billing', input: { ticket: 'Charged twice' }, checks: [{ type: 'equals', value: 'ok' }] }] };

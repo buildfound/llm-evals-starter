@@ -2,13 +2,16 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { checkSchema } from './checks.js';
-import { prompts, render } from './prompts/index.js';
+import { prompts, render, type PromptId } from './prompts/index.js';
 
 // Slashes are excluded so suite/case fixture keys cannot collide.
 const id = z.string().regex(/^[a-zA-Z0-9_-]+$/, 'Use letters, numbers, hyphens, or underscores');
+const promptIds = Object.keys(prompts) as [PromptId, ...PromptId[]];
+if (!promptIds.length) throw new Error('At least one prompt must be registered');
+
 export const suiteSchema = z.strictObject({
   name: id,
-  prompt: z.enum(['support-ticket', 'invoice']),
+  prompt: z.enum(promptIds),
   cases: z.array(z.strictObject({
     id, input: z.record(z.string(), z.string()), checks: z.array(checkSchema).min(1),
   })).min(1),
