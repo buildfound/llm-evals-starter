@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 import { test } from 'node:test';
 
 const cli = resolve('src/cli.ts');
-const env = { ...process.env, OPENAI_API_KEY: '', OPENAI_MODEL: '' };
+const env = { ...process.env, OPENAI_API_KEY: '', OPENAI_MODEL: '', ANTHROPIC_API_KEY: '', ANTHROPIC_MODEL: '' };
 function run(args: string[], cwd = process.cwd()) {
   return spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
 }
@@ -20,18 +20,32 @@ test('CLI defaults are green offline and write a machine-readable report', async
     assert.equal(report.pass, true);
     assert.ok(report.cases.length >= 2);
     assert.equal(report.cases[0].attempts.length, 2);
+    assert.equal(report.summary.passPowK, 1);
+    assert.equal(typeof report.summary.latencyMs.p50, 'number');
+    assert.equal(typeof report.summary.latencyMs.p95, 'number');
+    assert.deepEqual(report.summary.tokens, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
     const baseline = run(['--offline', '--baseline', file, '--suite', 'support']);
     assert.equal(baseline.status, 0, baseline.stderr);
     assert.match(baseline.stdout, /Regressed: none/);
-    assert.equal(run(['--help']).status, 0);
+    const help = run(['--help']);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /--provider/);
+    assert.match(help.stdout, /--judge-model/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 test('CLI returns 1 for invalid flags, filters, missing key and conflicting modes', () => {
-  for (const args of [ ['--unknown'], ['--repeat', '0'], ['--repeat', '1.5'], ['--threshold', 'NaN'], ['--threshold', '1.1'], ['--offline', '--suite', 'missing'], ['--offline', '--record'], ['--offline', '--baseline', 'missing-report.json'], [] ]) {
+  for (const args of [
+    ['--unknown'], ['--repeat', '0'], ['--repeat', '1.5'], ['--threshold', 'NaN'], ['--threshold', '1.1'],
+    ['--offline', '--suite', 'missing'], ['--offline', '--record'], ['--offline', '--baseline', 'missing-report.json'],
+    ['--provider', 'invalid'], ['--provider', 'anthropic'], ['--judge-model', ' '], ['--model', ''], [],
+  ]) {
     const result = run(args);
     assert.equal(result.status, 1, `${args}: ${result.stderr}`);
     assert.ok(result.stderr.trim());
   }
+  const anthropicMissing = run(['--provider', 'anthropic']);
+  assert.equal(anthropicMissing.status, 1);
+  assert.match(anthropicMissing.stderr, /ANTHROPIC_API_KEY/);
 });
 test('CLI returns 1 for a failing fixture, then reports a regression against its baseline', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'evals-cli-fail-'));

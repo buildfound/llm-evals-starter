@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Report } from './runner.js';
+import { percentile, type Report } from './runner.js';
 
 /** Shared atomic writer keeps a failed write from truncating reports or fixtures. */
 export async function writeJson(file: string, value: unknown): Promise<void> {
@@ -49,6 +49,8 @@ export function printReport(report: Report): void {
     status: item.pass ? 'PASS' : 'FAIL',
     passed: `${item.attempts.filter(attempt => attempt.pass).length}/${item.attempts.length}`,
     'pass rate': `${(item.passRate * 100).toFixed(1)}%`,
+    [`pass^${report.repeat}`]: `${(item.passPowK * 100).toFixed(0)}%`,
+    'p50 ms': Number(percentile(item.attempts.map(attempt => attempt.durationMs), 50).toFixed(1)),
     skipped: item.attempts.reduce((n, attempt) => n + attempt.checks.filter(check => check.skipped).length, 0),
   })));
   for (const item of report.cases) {
@@ -60,5 +62,14 @@ export function printReport(report: Report): void {
       }
     }
   }
-  console.log(`${report.pass ? 'PASS' : 'FAIL'} (${report.mode}); per-case threshold ${report.threshold}`);
+  const { summary } = report;
+  const tokens = summary.tokens.totalTokens > 0
+    ? `${summary.tokens.totalTokens} (${summary.tokens.inputTokens} in / ${summary.tokens.outputTokens} out)`
+    : '0';
+  console.log(
+    `${report.pass ? 'PASS' : 'FAIL'} (${report.mode}); ${summary.casesPassed}/${summary.casesTotal} cases; ` +
+    `pass^${report.repeat} ${(summary.passPowK * 100).toFixed(1)}%; ` +
+    `latency p50 ${summary.latencyMs.p50.toFixed(1)}ms / p95 ${summary.latencyMs.p95.toFixed(1)}ms; ` +
+    `tokens ${tokens}; per-case threshold ${report.threshold}`,
+  );
 }
